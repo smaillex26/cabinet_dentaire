@@ -1,0 +1,275 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  PRACTITIONER
+  ASSISTANT
+  PATIENT
+}
+
+enum AppointmentStatus {
+  CONFIRMED
+  PENDING
+  CANCELLED
+  NO_SHOW
+}
+
+enum InvoiceStatus {
+  DRAFT
+  ISSUED
+  PAID
+}
+
+enum NotificationType {
+  EMAIL
+  SMS
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String?
+  phone        String?
+  role         UserRole
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  practitioner Practitioner?
+  patient      Patient?
+  auditLogs    AuditLog[]
+  notifications Notification[]
+
+  @@map("users")
+}
+
+model Practitioner {
+  id          String  @id @default(cuid())
+  userId      String  @unique
+  speciality  String?
+  color       String? @default("#5F6E8D")
+  
+  // Relations
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  appointments Appointment[]
+  availability Availability[]
+  blocks       Block[]
+  rooms        Room[]
+
+  @@map("practitioners")
+}
+
+model Patient {
+  id          String    @id @default(cuid())
+  userId      String?   @unique
+  firstName   String
+  lastName    String
+  birthDate   DateTime?
+  phone       String?
+  email       String?
+  allergies   String?
+  notes       String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  // Relations
+  user         User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  appointments Appointment[]
+  invoices     Invoice[]
+  documents    Document[]
+
+  @@map("patients")
+}
+
+model Room {
+  id           String  @id @default(cuid())
+  name         String
+  practitionerId String?
+  
+  // Relations
+  practitioner  Practitioner?  @relation(fields: [practitionerId], references: [id], onDelete: SetNull)
+  appointments  Appointment[]
+
+  @@map("rooms")
+}
+
+model Service {
+  id              String @id @default(cuid())
+  code            String @unique
+  name            String
+  durationMinutes Int
+  price           Float
+  description     String?
+  isActive        Boolean @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  appointments  Appointment[]
+  invoiceItems  InvoiceItem[]
+
+  @@map("services")
+}
+
+model Appointment {
+  id             String            @id @default(cuid())
+  practitionerId String
+  patientId      String
+  roomId         String
+  serviceId      String
+  start          DateTime
+  end            DateTime
+  status         AppointmentStatus @default(PENDING)
+  notes          String?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  // Relations
+  practitioner Practitioner @relation(fields: [practitionerId], references: [id], onDelete: Cascade)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  room         Room         @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  service      Service      @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@unique([practitionerId, start, end])
+  @@map("appointments")
+}
+
+model Availability {
+  id             String @id @default(cuid())
+  practitionerId String
+  weekday        Int    // 0 = Sunday, 1 = Monday, etc.
+  startTime      String // HH:MM format
+  endTime        String // HH:MM format
+  isActive       Boolean @default(true)
+
+  // Relations
+  practitioner Practitioner @relation(fields: [practitionerId], references: [id], onDelete: Cascade)
+
+  @@unique([practitionerId, weekday])
+  @@map("availability")
+}
+
+model Block {
+  id             String   @id @default(cuid())
+  practitionerId String
+  start          DateTime
+  end            DateTime
+  reason         String
+  isRecurring    Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  // Relations
+  practitioner Practitioner @relation(fields: [practitionerId], references: [id], onDelete: Cascade)
+
+  @@map("blocks")
+}
+
+model Invoice {
+  id        String        @id @default(cuid())
+  patientId String
+  number    String        @unique
+  status    InvoiceStatus @default(DRAFT)
+  issuedAt  DateTime?
+  dueAt     DateTime?
+  total     Float         @default(0)
+  notes     String?
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  // Relations
+  patient Patient       @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  items   InvoiceItem[]
+
+  @@map("invoices")
+}
+
+model InvoiceItem {
+  id         String  @id @default(cuid())
+  invoiceId  String
+  serviceId  String
+  quantity   Int     @default(1)
+  unitPrice  Float
+  total      Float
+
+  // Relations
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  service Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@map("invoice_items")
+}
+
+model Document {
+  id          String   @id @default(cuid())
+  patientId   String
+  filename    String
+  originalName String
+  mimeType    String
+  size        Int
+  path        String
+  description String?
+  createdAt   DateTime @default(now())
+
+  // Relations
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@map("documents")
+}
+
+model AuditLog {
+  id       String   @id @default(cuid())
+  userId   String
+  action   String
+  entity   String
+  entityId String
+  metadata Json?
+  createdAt DateTime @default(now())
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("audit_logs")
+}
+
+model Notification {
+  id          String             @id @default(cuid())
+  type        NotificationType
+  to          String
+  template    String
+  payload     Json
+  status      NotificationStatus @default(PENDING)
+  scheduledAt DateTime
+  sentAt      DateTime?
+  error       String?
+  userId      String?
+
+  // Relations
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@map("notifications")
+}
+
+model Settings {
+  id    String @id @default(cuid())
+  key   String @unique
+  value String
+  type  String @default("string") // string, number, boolean, json
+
+  @@map("settings")
+}
